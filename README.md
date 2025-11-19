@@ -1,3 +1,3 @@
-In order to get it to run through local host use uvicorn.<br>
-The command line once ran via python is as followed:<br>
-uvicorn mood_api:app --reload
+# Auric-Mood
+This is a mood tracking widget that I am developing. 
+
