@@ -2,19 +2,38 @@ from datetime import datetime as dt
 import os
 import json
 from typing import List, Optional
+from pathlib import Path  
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from pathlib import Path  
+
+from sqlalchemy.orm import Session
+
+from database import SessionLocal, engine, Base
+from models import User, MoodEntry
+from schemas import UserCreate, UserOut, MoodCreate, MoodOut
+
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = BASE_DIR / "user_config.json"
 AURA_FILE = BASE_DIR / "moods.csv"
 
+# Create all tables
+Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
+
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
 
 # ------ Models ------
 
@@ -175,6 +194,52 @@ def get_stats():
     return stats
 
 
+
+from typing import List  # make sure this is imported at top
+
+
+@app.post("/users", response_model=UserOut)
+def create_user(user: UserCreate, db: Session = Depends(get_db)):
+    # optional: prevent duplicate names if you want uniqueness by name
+    existing = db.query(User).filter(User.name == user.name).first()
+    if existing:
+        return existing  # or raise an error if you prefer
+
+    db_user = User(name=user.name)
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
+
+@app.get("/users", response_model=List[UserOut])
+def list_users(db: Session = Depends(get_db)):
+    return db.query(User).all()
+
+
+@app.post("/moods", response_model=MoodOut)
+def create_mood(mood: MoodCreate, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.id == mood.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    db_mood = MoodEntry(
+        user_id=mood.user_id,
+        mood_score=mood.mood_score,
+        mood_label=mood.mood_label,
+        note=mood.note,
+    )
+    db.add(db_mood)
+    db.commit()
+    db.refresh(db_mood)
+    return db_mood
+
+
+
+@app.get("/moods", response_model=List[MoodOut])
+def list_moods(db: Session = Depends(get_db)):
+    moods = db.query(MoodEntry).order_by(MoodEntry.created_at.desc()).all()
+    return moods
 
 # ------ Static Files (frontend) ------
 
